@@ -2183,18 +2183,20 @@ function initPediatricDose() {
                     const conc = parseFloat(cSelect.value);
                     if (!weight || weight < 2 || weight > 150) throw new Error('أدخل وزناً صحيحاً بين 2 و 150 كغ');
                     
+                    if (key === 'ibuprofen' && weight < 5) throw new Error('الإيبوبروفين لا يُعطى عادةً دون 3 أشهر أو دون 5 كغ. راجع الطبيب أو المرجع.');
                     let dose = weight * DRUGS[key].mgPerKgPerDose;
                     let warning = '';
+                    if (key === 'paracetamol' && weight < 5) warning += '⚠️ وزن أقل من 5 كغ (قد يكون العمر أقل من 3 أشهر): جرعة الباراسيتامول تختلف عادةً، راجع BNFc والطبيب قبل الإعطاء.\n';
                     if (dose > DRUGS[key].maxMgPerDose) {
                         dose = DRUGS[key].maxMgPerDose;
-                        warning = '⚠️ تم تحديد الجرعة عند الحد الأقصى المسموح.\n';
+                        warning += '⚠️ تم تحديد الجرعة عند الحد الأقصى المسموح.\n';
                     }
                     
                     const vol = (dose / conc) * 5;
-                    const daily = dose * DRUGS[key].dosesPerDay;
+                    const daily = Math.min(dose * DRUGS[key].dosesPerDay, DRUGS[key].maxMgPerDay);
                     
                     out.style.color = 'var(--text)';
-                    out.textContent = `الجرعة الواحدة: ${dose.toFixed(1)} ملغ\nالحجم: ${vol.toFixed(1)} مل\nالجرعات اليومية: ${DRUGS[key].dosesPerDay} مرات\nالحد الأقصى اليومي: ${daily.toFixed(1)} ملغ\n${warning}\nالمرجع: ${DRUGS[key].source}\n\n⚠️ تحقق دائماً من الجرعة ونشرة الدواء قبل الإعطاء.`;
+                    out.textContent = `الجرعة الواحدة: ${Number(dose.toFixed(1))} ملغ\nالحجم: ${Number(vol.toFixed(1))} مل\nالجرعات اليومية: ${DRUGS[key].dosesPerDay} مرات\nالحد الأقصى اليومي: ${Number(daily.toFixed(1))} ملغ\n${warning}\nالمرجع: ${DRUGS[key].source}\n\n⚠️ تحقق دائماً من الجرعة ونشرة الدواء قبل الإعطاء.`;
                 } catch (e) {
                     out.style.color = '#e57373';
                     out.textContent = '⚠️ ' + e.message;
