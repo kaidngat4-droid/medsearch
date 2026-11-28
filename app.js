@@ -964,6 +964,13 @@ function initSpeechRecognition() {
         const transcript = e.results[0][0].transcript;
         const searchInput = document.getElementById('globalSearchInput');
         if (searchInput) searchInput.value = transcript;
+        if (searchInput && searchInput.offsetParent === null && typeof showPage === 'function') {
+            showPage('home');
+            setTimeout(() => {
+                const si = document.getElementById('globalSearchInput');
+                if (si) { si.value = transcript; si.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+            }, 200);
+        }
         const voiceBtn = document.getElementById('voiceSearchBtn');
         if (voiceBtn) voiceBtn.classList.remove('listening');
         updateNativeStatus('voiceStatus', 'تم التعرف');
