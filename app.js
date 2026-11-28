@@ -1592,7 +1592,24 @@ function initClinicalCalculators() {
                   inUnit = c.si;
                   outUnit = c.cv;
               }
-              return `النتيجة: ${Number(res.toFixed(2))} ${outUnit}\n\nالمعادلة: تحويل من ${inUnit} إلى ${outUnit}\n\nقارن بالمدى المرجعي لمختبرك.`;
+              const RG = {glu:{cv:[20,1000],si:[1,55]}, cr:{cv:[0.2,25],si:[15,2200]}, chol:{cv:[50,1000],si:[1.3,26]}};
+              const inKey = v.dir === 'si' ? 'cv' : 'si';
+              const otKey = inKey === 'cv' ? 'si' : 'cv';
+              const inR = RG[v.test][inKey], otR = RG[v.test][otKey];
+              const okIn = v.val >= inR[0] && v.val <= inR[1];
+              const okOt = v.val >= otR[0] && v.val <= otR[1];
+              let warn = '';
+              if (!okIn) {
+                  if (okOt) {
+                      let alt, altUnit;
+                      if (otKey === 'cv') { alt = c.mul ? v.val * c.f : v.val / c.f; altUnit = c.si; }
+                      else { alt = c.mul ? v.val / c.f : v.val * c.f; altUnit = c.cv; }
+                      warn = '⚠️ القيمة غير معتادة بوحدة ' + c[inKey] + ' ويبدو أن الاتجاه معكوس. إن كانت القيمة بوحدة ' + c[otKey] + ' فالناتج الصحيح: ' + Number(alt.toFixed(2)) + ' ' + altUnit + '\n\n';
+                  } else {
+                      warn = '⚠️ القيمة أو النتيجة خارج المعقول، تأكد من القيمة والاتجاه.\n\n';
+                  }
+              }
+              return `${warn}النتيجة: ${Number(res.toFixed(2))} ${outUnit}\n\nالمعادلة: تحويل من ${inUnit} إلى ${outUnit}\n\nقارن بالمدى المرجعي لمختبرك.`;
           }
         },
         { id: 'edd', icon: '\u{1F930}', shortName: 'تاريخ الولادة', 
