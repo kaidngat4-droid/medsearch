@@ -925,7 +925,7 @@ function showMainMenu() {
         overlay.id = 'mainMenuOverlay';
         overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:10010;display:none;align-items:flex-end;justify-content:center;backdrop-filter:blur(3px);';
         var content = document.createElement('div');
-        content.style.cssText = 'background:var(--bg-card);width:100%;max-width:500px;border-radius:20px 20px 0 0;padding:20px 20px 40px;border-top:1px solid var(--border);animation:menuSlideUp 0.3s ease;';
+        content.style.cssText = 'background:var(--bg);width:100%;max-width:500px;border-radius:20px 20px 0 0;padding:20px 20px 40px;border-top:1px solid var(--border);animation:menuSlideUp 0.3s ease;';
         content.innerHTML = '<div style="display:flex;justify-content:center;margin-bottom:20px;"><div style="width:40px;height:4px;background:var(--border);border-radius:2px;"></div></div>'
             + '<button id="menuBackBtn" style="background:transparent;border:none;color:var(--primary);font-size:16px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:6px;margin-bottom:12px;padding:4px 0;">→ العودة للرئيسية</button>'
             + '<h2 style="font-family:var(--font-display);font-size:20px;margin-bottom:20px;color:var(--primary);text-align:center;">القائمة</h2>'
