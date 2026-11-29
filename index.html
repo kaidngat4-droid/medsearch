@@ -939,12 +939,12 @@ function showMainMenu() {
         overlay.appendChild(content);
         document.body.appendChild(overlay);
         overlay.onclick = function (e) {
-            var __closeMenu = function () { overlay.style.display = 'none'; if (history.state && history.state.nav === 'menu') history.back(); };
+            var __closeMenu = function () { if (history.state && history.state.nav === 'menu') history.back(); else overlay.style.display = 'none'; };
             if (e.target === overlay) { __closeMenu(); return; }
             if (e.target.closest && e.target.closest('#menuBackBtn')) { __closeMenu(); return; }
             var b = e.target.closest ? e.target.closest('.menu-item-btn') : null;
             if (!b) return;
-            overlay.style.display = 'none';
+            __closeMenu();
             var a = b.getAttribute('data-act');
             if (a === 'share' && typeof shareApp === 'function') shareApp();
             else if (a === 'feedback' && typeof openFeedbackModal === 'function') openFeedbackModal();
