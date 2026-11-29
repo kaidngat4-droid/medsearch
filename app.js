@@ -65,7 +65,7 @@ const SEARCH_SOURCES = [
         icon: '\u{1F3E5}',
         color: '#ff6f00',
         key: 'mayo',
-        url: (q) => `https://www.mayoclinic.org/search?q=${encodeURIComponent(q)}`
+        url: (q) => `https://www.mayoclinic.org/search/search-results?q=${encodeURIComponent(q)}`
     },
     {
         name: 'WebMD',
