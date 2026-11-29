@@ -81,7 +81,7 @@ const SEARCH_SOURCES = [
         icon: '\u{1F4F0}',
         color: '#5e35b1',
         key: 'medscape',
-        url: (q) => `https://www.medscape.com/search/?q=${encodeURIComponent(q)}`
+        url: (q) => `https://www.google.com/search?q=${encodeURIComponent('site:medscape.com ' + q)}`
     },
     {
         name: 'Drugs.com',
