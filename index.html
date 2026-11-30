@@ -956,7 +956,10 @@ function showMainMenu() {
     
     // تسجيل فتح القائمة في سجل المتصفح ليعمل زر الرجوع
     if (window.history && window.history.pushState) {
-        window.history.pushState({ nav: 'menu' }, '');
+        // إذا كانت القائمة مفتوحة بالفعل، لا نضيف حالة أخرى
+        if (!history.state || history.state.nav !== 'menu') {
+            window.history.pushState({ nav: 'menu' }, '');
+        }
     }
     overlay.style.display = 'flex';
 }
