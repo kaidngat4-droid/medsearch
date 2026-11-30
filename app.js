@@ -407,6 +407,26 @@ function diseaseRefsHTML(item) {
     }).join('');
     return '<div class="item-refs" style="margin-top:12px"><div style="font-weight:700;margin-bottom:6px">\u{1F4DA} مصادر للمراجعة والاستزادة</div><div class="result-actions" style="flex-wrap:wrap">' + btns + '</div></div>';
 }
+
+function sourceNameFromUrl(url) {
+    var h = '';
+    try { h = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return 'فتح المرجع'; }
+    var known = {
+        'who.int': 'WHO', 'cdc.gov': 'CDC', 'nhs.uk': 'NHS',
+        'mayoclinic.org': 'Mayo Clinic', 'fda.gov': 'FDA', 'ema.europa.eu': 'EMA',
+        'nih.gov': 'NIH', 'medlineplus.gov': 'MedlinePlus', 'drugs.com': 'Drugs.com',
+        'webmd.com': 'WebMD', 'medscape.com': 'Medscape', 'bnf.nice.org.uk': 'BNF'
+    };
+    for (var d in known) { if (h === d || h.endsWith('.' + d)) return known[d]; }
+    return h;
+}
+
+function sourceLinkHTML(url) {
+    if (!/^https?:\/\//i.test(url)) return escapeHtml(url);
+    return '<button class="result-btn" data-url="' + escapeHtml(url) +
+        '" onclick="event.stopPropagation();openInNewTab(this.dataset.url)">' +
+        '<span>\u{1F517}</span> ' + escapeHtml(sourceNameFromUrl(url)) + '</button>';
+}
 /* MEDICAL-REFS-END */
 
 const NAV_INDEX = { home: 0, dictionaries: 1, pharmacology: 2, diseases: 3, tissues: 4, labs: 5, native: 6 };
@@ -613,6 +633,10 @@ function showItemDetail(type, id) {
     let detailsHTML = '';
     for (const [key, value] of Object.entries(item)) {
         if (['id', 'name', 'nameEn', 'refs'].includes(key) || !value) continue;
+        if (key === 'source' && /^https?:\/\//i.test(String(value))) {
+            detailsHTML += `<div style="padding:12px;background:var(--bg-secondary);border-radius:10px;margin-bottom:8px;border:1px solid var(--border-light)"><div style="font-size:.8rem;color:var(--text-secondary);margin-bottom:8px">${LABEL_MAP.source}</div>${sourceLinkHTML(String(value))}</div>`;
+            continue;
+        }
         detailsHTML += `<div style="padding:12px;background:var(--bg-secondary);border-radius:10px;margin-bottom:8px;border:1px solid var(--border-light);transition:var(--transition-fast)" onmouseover="this.style.borderColor='var(--primary)';this.style.transform='translateX(-4px)'" onmouseout="this.style.borderColor='var(--border-light)';this.style.transform='translateX(0)'"><div style="font-size:11px;color:var(--text-tertiary);font-weight:800;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px">${LABEL_MAP[key] || key}</div><div style="font-size:14px;color:var(--text);font-weight:600;line-height:1.6">${escapeHtml(value)}</div></div>`;
     }
     const searchTerm = encodeURIComponent((item.nameEn || item.name) + ' medical');
