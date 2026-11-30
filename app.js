@@ -2331,15 +2331,19 @@ if (document.readyState === 'loading') {
         if (n && n !== 'home') return;
         armed = true;
         history.replaceState({ nav: 'guard' }, '');
-        _push({ nav: 'home' }, '');
     }
     ['pointerup', 'touchend', 'click', 'keydown'].forEach(function (ev) {
         document.addEventListener(ev, arm, { capture: true, passive: true });
     });
 
-    window.addEventListener('popstate', function () {
+        window.addEventListener('popstate', function () {
+        // إذا كانت القائمة الجانبية مفتوحة، اتركها للمستمع الآخر ليغلقها
+        var menuOverlay = document.getElementById('mainMenuOverlay');
+        if (menuOverlay && menuOverlay.style.display === 'flex') return;
+
         if (!armed || navState() !== 'guard') return;
-        
+        if (window.__exiting) return;
+
         showExitModal();
     });
 })();
