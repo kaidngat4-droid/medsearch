@@ -1015,47 +1015,18 @@ function clearQRHistory() {
 // ═══════════════════════════════════════════════════════════
 
 function initSpeechRecognition() {
-    if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
         updateNativeStatus('voiceStatus', 'غير مدعوم');
+        return;
     }
-}
+    recognition = new SpeechRecognition();
+    recognition.lang = 'ar-SA';
+    recognition.continuous = false;
+    recognition.interimResults = false;
 
-let voiceBusy = false, voiceTimer = null, voiceState = {};
-
-function setVoiceListening(on) {
-    const b = document.getElementById('voiceSearchBtn');
-    if (b) b.classList.toggle('listening', on);
-}
-
-function resetVoice() {
-    voiceBusy = false;
-    clearTimeout(voiceTimer);
-    setVoiceListening(false);
-    updateNativeStatus('voiceStatus', 'جاهز');
-}
-
-function createRecognition() {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return null;
-    const r = new SR();
-    r.lang = 'ar-SA';
-    r.continuous = false;
-    r.interimResults = false;
-    r.maxAlternatives = 1;
-
-    r.onstart = () => {
-        if (r !== recognition) return;
-        setVoiceListening(true);
-        updateNativeStatus('voiceStatus', 'يستمع...');
-        showToast('\u{1F3A4} تحدث الآن');
-    };
-
-    r.onresult = (e) => {
-        if (r !== recognition) return;
-        const alt = e.results && e.results[0] && e.results[0][0];
-        const transcript = ((alt && alt.transcript) || '').trim();
-        if (!transcript) return;
-        voiceState.got = true;
+    recognition.onresult = (e) => {
+        const transcript = e.results[0][0].transcript;
         const searchInput = document.getElementById('globalSearchInput');
         if (searchInput) searchInput.value = transcript;
         if (searchInput && searchInput.offsetParent === null && typeof showPage === 'function') {
@@ -1065,81 +1036,45 @@ function createRecognition() {
                 if (si) { si.value = transcript; si.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
             }, 200);
         }
+        const voiceBtn = document.getElementById('voiceSearchBtn');
+        if (voiceBtn) voiceBtn.classList.remove('listening');
         updateNativeStatus('voiceStatus', 'تم التعرف');
         showToast(`\u{1F3A4} تم التعرف: ${transcript}`);
         performGlobalSearch();
     };
 
-    r.onerror = (e) => {
-        if (r !== recognition) return;
-        voiceState.error = e.error;
+    recognition.onerror = (e) => {
+        const voiceBtn = document.getElementById('voiceSearchBtn');
+        if (voiceBtn) voiceBtn.classList.remove('listening');
+        const errorMsg = e.error === 'not-allowed' ? 'تم رفض الميكروفون' : 
+                        e.error === 'no-speech' ? 'لم يتم اكتشاف كلام' : 'خطأ في التعرف';
+        updateNativeStatus('voiceStatus', 'خطأ');
+        showToast(`\u{274C} ${errorMsg}`);
     };
 
-    r.onend = () => {
-        if (r !== recognition) return;
-        const st = voiceState;
-        resetVoice();
-        if (st.got || st.manual) return;
-        const err = st.error;
-        if (err === 'network' && !st.retried && navigator.onLine) {
-            st.retried = true;
-            showToast('\u{1F504} الاتصال ضعيف، جارٍ إعادة المحاولة...');
-            setTimeout(() => beginVoice(), 500);
-            return;
-        }
-        const MSG = {
-            'not-allowed': 'تم رفض إذن الميكروفون',
-            'service-not-allowed': 'الخدمة الصوتية غير متاحة في هذا المتصفح',
-            'no-speech': 'لم يتم اكتشاف كلام، حاول مرة أخرى',
-            'network': 'الاتصال ضعيف، يتطلب البحث الصوتي إنترنت مستقراً',
-            'audio-capture': 'لا يوجد ميكروفون',
-            'language-not-supported': 'اللغة غير مدعومة'
-        };
-        updateNativeStatus('voiceStatus', 'خطأ');
-        showToast('\u{274C} ' + (err ? (MSG[err] || 'خطأ في التعرف: ' + err) : 'لم أسمع شيئاً، حاول مرة أخرى'));
+    recognition.onend = () => {
+        const voiceBtn = document.getElementById('voiceSearchBtn');
+        if (voiceBtn) voiceBtn.classList.remove('listening');
     };
-    return r;
-}
-
-function beginVoice() {
-    recognition = createRecognition();
-    if (!recognition) { showToast('\u{274C} التعرف الصوتي غير مدعوم'); return; }
-    voiceBusy = true;
-    voiceState.error = null; voiceState.manual = false;
-    updateNativeStatus('voiceStatus', 'جارٍ التجهيز...');
-    clearTimeout(voiceTimer);
-    // حماية للأجهزة البطيئة: إن لم تنتهِ الجلسة خلال 12 ثانية نلغيها ونحرر الزر
-    voiceTimer = setTimeout(() => {
-        voiceState.manual = true;
-        try { recognition.abort(); } catch (e) {}
-        resetVoice();
-        showToast('\u{23F1} الجهاز بطيء أو الاتصال ضعيف، حاول مرة أخرى');
-    }, 12000);
-    try {
-        recognition.start();
-    } catch (e) {
-        resetVoice();
-        updateNativeStatus('voiceStatus', 'خطأ');
-        showToast('\u{274C} خطأ في بدء الاستماع');
-    }
 }
 
 function startVoiceSearch() {
-    if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+    if (!recognition) {
         showToast('\u{274C} التعرف الصوتي غير مدعوم');
         updateNativeStatus('voiceStatus', 'غير مدعوم');
         return;
     }
-    if (voiceBusy) {
-        // ضغطة ثانية: إيقاف، مع تحرير الزر حتى لو لم يصل onend
-        voiceState.manual = true;
-        try { recognition.stop(); } catch (e) {}
-        setTimeout(resetVoice, 1500);
-        return;
+    const voiceBtn = document.getElementById('voiceSearchBtn');
+    if (voiceBtn) voiceBtn.classList.add('listening');
+    updateNativeStatus('voiceStatus', 'يستمع...');
+    try {
+        recognition.start();
+        showToast('\u{1F3A4} استمع الآن... تحدث بوضوح');
+    } catch (e) {
+        if (voiceBtn) voiceBtn.classList.remove('listening');
+        updateNativeStatus('voiceStatus', 'خطأ');
+        showToast('\u{274C} خطأ في بدء الاستماع');
     }
-    if (!navigator.onLine) { showToast('\u{274C} البحث الصوتي يحتاج إنترنت'); return; }
-    voiceState = { got: false, retried: false, error: null, manual: false };
-    beginVoice();
 }
 
 // ═══════════════════════════════════════════════════════════
