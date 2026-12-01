@@ -1015,169 +1015,66 @@ function clearQRHistory() {
 // ═══════════════════════════════════════════════════════════
 
 function initSpeechRecognition() {
-    if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
         updateNativeStatus('voiceStatus', 'غير مدعوم');
+        return;
     }
-}
+    recognition = new SpeechRecognition();
+    recognition.lang = 'ar-SA';
+    recognition.continuous = false;
+    recognition.interimResults = false;
 
-let voiceBusy = false, voiceTimer = null, voiceState = {};
-
-function setVoiceListening(on) {
-    const b = document.getElementById('voiceSearchBtn');
-    if (b) b.classList.toggle('listening', on);
-}
-
-function resetVoice() {
-    voiceBusy = false;
-    clearTimeout(voiceTimer);
-    setVoiceListening(false);
-    updateNativeStatus('voiceStatus', 'جاهز');
-}
-
-function createRecognition() {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return null;
-    const r = new SR();
-    r.lang = 'ar-SA';
-    r.continuous = false;
-    r.interimResults = true;
-    r.maxAlternatives = 1;
-
-    const applyTranscript = (transcript) => {
-        voiceState.got = true;
-        const si = document.getElementById('globalSearchInput');
-        if (si) si.value = transcript;
-        if (si && si.offsetParent === null && typeof showPage === 'function') {
+    recognition.onresult = (e) => {
+        const transcript = e.results[0][0].transcript;
+        const searchInput = document.getElementById('globalSearchInput');
+        if (searchInput) searchInput.value = transcript;
+        if (searchInput && searchInput.offsetParent === null && typeof showPage === 'function') {
             showPage('home');
             setTimeout(() => {
-                const s2 = document.getElementById('globalSearchInput');
-                if (s2) { s2.value = transcript; s2.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+                const si = document.getElementById('globalSearchInput');
+                if (si) { si.value = transcript; si.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
             }, 200);
         }
+        const voiceBtn = document.getElementById('voiceSearchBtn');
+        if (voiceBtn) voiceBtn.classList.remove('listening');
         updateNativeStatus('voiceStatus', 'تم التعرف');
-        showToast('\u{1F3A4} تم التعرف: ' + transcript);
+        showToast(`\u{1F3A4} تم التعرف: ${transcript}`);
         performGlobalSearch();
     };
 
-    r.onstart = () => {
-        if (r !== recognition) return;
-        voiceState.startedAt = Date.now();
-        setVoiceListening(true);
-        updateNativeStatus('voiceStatus', 'يستمع...');
-        showToast('\u{1F3A4} تحدث الآن');
-    };
-
-    r.onaudiostart = () => { if (r === recognition) voiceState.audio = true; };
-    r.onspeechstart = () => { if (r === recognition) voiceState.heard = true; };
-
-    r.onresult = (e) => {
-        if (r !== recognition || voiceState.got) return;
-        let finalText = '', interimText = '';
-        for (let i = 0; i < e.results.length; i++) {
-            const alt = e.results[i][0];
-            const t = (alt && alt.transcript) || '';
-            if (e.results[i].isFinal) finalText += t; else interimText += t;
-        }
-        finalText = finalText.trim();
-        interimText = interimText.trim();
-        voiceState.heard = true;
-        if (finalText) { applyTranscript(finalText); return; }
-        if (interimText) voiceState.interim = interimText;
-    };
-
-    r.onerror = (e) => {
-        if (r !== recognition) return;
-        voiceState.error = e.error;
-    };
-
-    r.onend = () => {
-        if (r !== recognition) return;
-        const st = voiceState;
-        const dur = Date.now() - (st.startedAt || Date.now());
-        resetVoice();
-        if (st.got || st.manual) return;
-
-        // المحرك قطع قبل النتيجة النهائية: نستخدم آخر نص مؤقت
-        if (st.interim) { applyTranscript(st.interim); return; }
-
-        const err = st.error;
-
-        if (err === 'network' && !st.retried && navigator.onLine) {
-            st.retried = true;
-            showToast('\u{1F504} الاتصال ضعيف، جارٍ إعادة المحاولة...');
-            setTimeout(() => beginVoice(), 500);
-            return;
-        }
-
-        // انتهاء سريع بلا كلام: بطء تهيئة الجهاز، نعيد مرة واحدة فقط
-        if ((!err || err === 'no-speech') && !st.retriedSilent && dur < 3500) {
-            st.retriedSilent = true;
-            showToast('\u{1F504} جارٍ إعادة الاستماع...');
-            setTimeout(() => beginVoice(), 400);
-            return;
-        }
-
-        const MSG = {
-            'not-allowed': 'تم رفض إذن الميكروفون',
-            'service-not-allowed': 'الخدمة الصوتية غير متاحة في هذا المتصفح',
-            'no-speech': 'لم يتم اكتشاف كلام، تحدث بعد ظهور "تحدث الآن"',
-            'network': 'الاتصال ضعيف، يتطلب البحث الصوتي إنترنت مستقراً',
-            'audio-capture': 'لا يوجد ميكروفون',
-            'language-not-supported': 'اللغة غير مدعومة',
-            'aborted': 'تم إيقاف الاستماع'
-        };
-        let msg;
-        if (err) msg = MSG[err] || ('خطأ في التعرف: ' + err);
-        else if (!st.audio) msg = 'تعذر الوصول للميكروفون، أعد المحاولة';
-        else msg = 'لم يُلتقط صوت واضح، اقترب من الميكروفون وأعد المحاولة';
+    recognition.onerror = (e) => {
+        const voiceBtn = document.getElementById('voiceSearchBtn');
+        if (voiceBtn) voiceBtn.classList.remove('listening');
+        const errorMsg = e.error === 'not-allowed' ? 'تم رفض الميكروفون' : 
+                        e.error === 'no-speech' ? 'لم يتم اكتشاف كلام' : 'خطأ في التعرف';
         updateNativeStatus('voiceStatus', 'خطأ');
-        showToast('\u{274C} ' + msg);
+        showToast(`\u{274C} ${errorMsg}`);
     };
-    return r;
-}
 
-function beginVoice() {
-    recognition = createRecognition();
-    if (!recognition) { showToast('\u{274C} التعرف الصوتي غير مدعوم'); return; }
-    voiceBusy = true;
-    voiceState.error = null;
-    voiceState.manual = false;
-    voiceState.interim = '';
-    voiceState.heard = false;
-    voiceState.audio = false;
-    voiceState.startedAt = Date.now();
-    updateNativeStatus('voiceStatus', 'جارٍ التجهيز...');
-    clearTimeout(voiceTimer);
-    voiceTimer = setTimeout(() => {
-        voiceState.manual = true;
-        try { recognition.abort(); } catch (e) {}
-        resetVoice();
-        showToast('\u{23F1} الجهاز بطيء أو الاتصال ضعيف، حاول مرة أخرى');
-    }, 15000);
-    try {
-        recognition.start();
-    } catch (e) {
-        resetVoice();
-        updateNativeStatus('voiceStatus', 'خطأ');
-        showToast('\u{274C} خطأ في بدء الاستماع');
-    }
+    recognition.onend = () => {
+        const voiceBtn = document.getElementById('voiceSearchBtn');
+        if (voiceBtn) voiceBtn.classList.remove('listening');
+    };
 }
 
 function startVoiceSearch() {
-    if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+    if (!recognition) {
         showToast('\u{274C} التعرف الصوتي غير مدعوم');
         updateNativeStatus('voiceStatus', 'غير مدعوم');
         return;
     }
-    if (voiceBusy) {
-        voiceState.manual = true;
-        try { recognition.stop(); } catch (e) {}
-        setTimeout(resetVoice, 1500);
-        return;
+    const voiceBtn = document.getElementById('voiceSearchBtn');
+    if (voiceBtn) voiceBtn.classList.add('listening');
+    updateNativeStatus('voiceStatus', 'يستمع...');
+    try {
+        recognition.start();
+        showToast('\u{1F3A4} استمع الآن... تحدث بوضوح');
+    } catch (e) {
+        if (voiceBtn) voiceBtn.classList.remove('listening');
+        updateNativeStatus('voiceStatus', 'خطأ');
+        showToast('\u{274C} خطأ في بدء الاستماع');
     }
-    if (!navigator.onLine) { showToast('\u{274C} البحث الصوتي يحتاج إنترنت'); return; }
-    voiceState = { got: false, retried: false, retriedSilent: false, error: null, manual: false, interim: '', heard: false, audio: false };
-    beginVoice();
 }
 
 // ═══════════════════════════════════════════════════════════
