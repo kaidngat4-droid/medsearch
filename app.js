@@ -736,11 +736,14 @@ async function supportsBarcodeDetector() {
 }
 
 // ---- ضبط المسح (عدّل هنا عند الحاجة) ----
-const QR_FORMATS = ['qr_code', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'data_matrix'];
+const QR_FORMATS = ['qr_code', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'data_matrix', 'itf', 'code_39', 'codabar', 'code_93'];
 const QR_SCAN_INTERVAL_MS = 90;      // BarcodeDetector: ~11 مسحة/ثانية
 const QR_ZXING_INTERVAL_MS = 200;    // ZXing: ~5 مسحات/ثانية
 const QR_MAX_DETECT_ERRORS = 5;      // أخطاء متتالية قبل التحويل إلى ZXing
+const QR_NATIVE_TIMEOUT_MS = 10000;  // بلا أي قراءة خلال هذه المدة: نحوّل إلى ZXing
 const QR_VIDEO_CONSTRAINTS = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } };
+
+let qrSession = 0; // يتغير عند كل فتح/إغلاق، لإلغاء المحاولات القديمة
 
 function stopQRStream() {
     if (qrStream) { try { qrStream.getTracks().forEach(t => t.stop()); } catch (e) {} qrStream = null; }
@@ -757,56 +760,84 @@ async function applyContinuousFocus(stream) {
 }
 
 // 1) المسار الأسرع: BarcodeDetector الأصلي في المتصفح
-async function startWithBarcodeDetector(overlay, video) {
+async function startWithBarcodeDetector(overlay, video, session) {
     if (!(await supportsBarcodeDetector())) return false;
+    let stream = null;
+    // true تعني: أُلغيت هذه المحاولة، لا تفتح ZXing
+    const cancelled = () => {
+        if (session === qrSession) return false;
+        if (stream) stream.getTracks().forEach(t => t.stop());
+        return true;
+    };
     try {
         const supported = await BarcodeDetector.getSupportedFormats();
         const formats = QR_FORMATS.filter(f => supported.includes(f));
         if (!formats.length) return false;
         const detector = new BarcodeDetector({ formats });
 
-        qrStream = await navigator.mediaDevices.getUserMedia(QR_VIDEO_CONSTRAINTS);
-        await applyContinuousFocus(qrStream);
-        video.srcObject = qrStream;
+        stream = await navigator.mediaDevices.getUserMedia(QR_VIDEO_CONSTRAINTS);
+        if (cancelled()) return true;
+        qrStream = stream;
+        await applyContinuousFocus(stream);
+        video.srcObject = stream;
         await video.play();
+        if (cancelled()) return true;
         overlay.classList.add('active');
         updateNativeStatus('qrStatus', '\u{1F50D} يبحث...');
         showToast('\u{1F4F7} وجه الكاميرا نحو QR أو Barcode');
 
-        let stopped = false, timer = null, errs = 0;
+        let stopped = false, switching = false, timer = null, fallbackTimer = null, errs = 0;
+        const stopLoop = () => { stopped = true; clearTimeout(timer); clearTimeout(fallbackTimer); };
+
+        const switchToZXing = async (silent) => {
+            if (stopped || switching) return;
+            switching = true;
+            try { await loadZXing(); } catch (e) {
+                // المكتبة غير متاحة: عند انتهاء المهلة فقط نُبقي الماسح الأصلي يعمل
+                if (silent) { switching = false; return; }
+            }
+            if (stopped || session !== qrSession) return;
+            console.warn('[QR] التحويل إلى ZXing:', silent ? 'لا توجد قراءة' : 'أخطاء متكررة');
+            stopLoop();
+            stopQRStream();
+            video.srcObject = null;
+            torchOn = false;
+            if (!(await startWithZXing(overlay, video, session)) && session === qrSession) {
+                stopQRScanner();
+                updateNativeStatus('qrStatus', '\u{274C} غير مدعوم');
+                showToast('\u{274C} تعذر تشغيل المسح على هذا الجهاز.');
+            }
+        };
+
         const scanLoop = async () => {
             if (stopped || !overlay.classList.contains('active')) return;
             try {
                 if (video.readyState >= 2) {
                     const codes = await detector.detect(video);
+                    if (stopped) return; // أُغلق الماسح أثناء القراءة
                     errs = 0;
                     if (codes.length > 0) {
+                        clearTimeout(fallbackTimer); // الماسح الأصلي يعمل
                         handleQRResult(codes[0].rawValue, codes[0].format);
+                        // إن تجاهل المعالج النتيجة وبقي الماسح مفتوحاً نواصل المسح
+                        if (!stopped && overlay.classList.contains('active')) timer = setTimeout(scanLoop, 600);
                         return;
                     }
                 }
             } catch (e) {
                 // بعض الأجهزة تُعلن الدعم ثم يفشل detect فعلياً: نحوّل إلى ZXing
-                if (++errs >= QR_MAX_DETECT_ERRORS) {
-                    console.warn('[QR] BarcodeDetector يفشل على هذا الجهاز، التحويل إلى ZXing');
-                    stopped = true;
-                    stopQRStream();
-                    video.srcObject = null;
-                    const ok = await startWithZXing(overlay, video);
-                    if (!ok) {
-                        updateNativeStatus('qrStatus', '\u{274C} غير مدعوم');
-                        showToast('\u{274C} تعذر تشغيل المسح على هذا الجهاز.');
-                        overlay.classList.remove('active');
-                    }
-                    return;
-                }
+                if (!stopped && ++errs >= QR_MAX_DETECT_ERRORS) switchToZXing(false);
             }
-            timer = setTimeout(scanLoop, QR_SCAN_INTERVAL_MS);
+            if (!stopped) timer = setTimeout(scanLoop, QR_SCAN_INTERVAL_MS);
         };
+
+        qrControls = { stop: () => { stopLoop(); overlay.classList.remove('active'); } };
+        // وأجهزة أخرى تعيد نتيجة فارغة دائماً دون خطأ
+        fallbackTimer = setTimeout(() => switchToZXing(true), QR_NATIVE_TIMEOUT_MS);
         scanLoop();
-        qrControls = { stop: () => { stopped = true; clearTimeout(timer); overlay.classList.remove('active'); } };
         return true;
     } catch (err) {
+        if (cancelled()) return true;
         console.error('[QR] BarcodeDetector failed:', err);
         stopQRStream();
         return false;
@@ -814,20 +845,21 @@ async function startWithBarcodeDetector(overlay, video) {
 }
 
 // 2) الاحتياطي: ZXing مع حصر الصيغ ودقة أعلى
-async function startWithZXing(overlay, video) {
-    let Z;
+async function startWithZXing(overlay, video, session) {
+    let Z, reader = null;
     try { Z = await loadZXing(); } catch (err) {
         console.warn('[QR] ZXing غير متاح');
         return false;
     }
+    if (session !== qrSession) return true;
     try {
         const F = Z.BarcodeFormat, H = Z.DecodeHintType;
         const hints = new Map();
-        hints.set(H.POSSIBLE_FORMATS, [F.QR_CODE, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.DATA_MATRIX]);
-        hints.set(H.TRY_HARDER, true);
-        const reader = new Z.BrowserMultiFormatReader(hints, QR_ZXING_INTERVAL_MS);
+        hints.set(H.POSSIBLE_FORMATS, [F.QR_CODE, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.DATA_MATRIX, F.ITF, F.CODE_39, F.CODABAR, F.CODE_93]);
+        // لا تُفعّل TRY_HARDER: في هذه النسخة من المكتبة يمنع أي قراءة من فيديو الكاميرا
+        reader = new Z.BrowserMultiFormatReader(hints, QR_ZXING_INTERVAL_MS);
         const onResult = (result) => {
-            if (result) {
+            if (result && session === qrSession) {
                 let fmt = 'QR';
                 try { const f = result.getBarcodeFormat(); fmt = (Z.BarcodeFormat && Z.BarcodeFormat[f]) || String(f); } catch (e) {}
                 handleQRResult(result.getText(), fmt);
@@ -838,18 +870,24 @@ async function startWithZXing(overlay, video) {
         updateNativeStatus('qrStatus', '\u{1F50D} يبحث...');
         showToast('\u{1F4F7} وجه الكاميرا نحو QR أو Barcode');
 
+        qrControls = { stop: () => { try { reader.reset(); } catch (e) {} } };
+
         if (typeof reader.decodeFromConstraints === 'function') {
-            reader.decodeFromConstraints(QR_VIDEO_CONSTRAINTS, video, onResult);
+            await reader.decodeFromConstraints(QR_VIDEO_CONSTRAINTS, video, onResult);
         } else {
             const devices = await reader.listVideoInputDevices();
             const back = devices.find(d => /back|environment|rear/i.test(d.label));
             const deviceId = back ? back.deviceId : (devices[devices.length - 1]?.deviceId || undefined);
-            reader.decodeFromVideoDevice(deviceId, video, onResult);
+            await reader.decodeFromVideoDevice(deviceId, video, onResult);
         }
-        qrControls = { stop: () => { try { reader.reset(); } catch (e) {} } };
-        setTimeout(() => { qrStream = video.srcObject; applyContinuousFocus(qrStream); }, 800);
+        // أُغلق الماسح أثناء فتح الكاميرا: أوقفها
+        if (session !== qrSession) { reader.reset(); return true; }
+        qrStream = video.srcObject;
+        applyContinuousFocus(qrStream);
         return true;
     } catch (err) {
+        if (reader) { try { reader.reset(); } catch (e) {} }
+        if (session !== qrSession) return true;
         console.error('[QR] ZXing start failed:', err);
         stopQRStream();
         return false;
@@ -864,12 +902,17 @@ async function startQRScanner() {
     torchOn = false;
     updateNativeStatus('qrStatus', 'جارٍ التحميل...');
     if (qrControls) { try { qrControls.stop(); } catch (e) {} qrControls = null; }
+    stopQRStream();
+    const session = ++qrSession;
+    _lastQR = { d: '', t: 0 }; // فتح جديد: لا نتجاهل المنتج السابق
 
-    if (await startWithBarcodeDetector(overlay, video)) return;
-    if (await startWithZXing(overlay, video)) return;
+    if (await startWithBarcodeDetector(overlay, video, session)) return;
+    if (session !== qrSession) return;
+    if (await startWithZXing(overlay, video, session)) return;
+    if (session !== qrSession) return;
 
     updateNativeStatus('qrStatus', '\u{274C} غير مدعوم');
-    showToast('\u{274C} تعذر تحميل مكتبة المسح. تأكد من الاتصال بالإنترنت أو استخدم متصفحاً حديثاً.');
+    showToast('\u{274C} تعذر تشغيل المسح. تأكد من إذن الكاميرا ومن الاتصال بالإنترنت.');
     overlay.classList.remove('active');
 }
 
@@ -877,6 +920,7 @@ function stopQRScanner() {
     const overlay = document.getElementById('qrScannerOverlay');
     const video = document.getElementById('qrVideo');
 
+    qrSession++;
     if (qrControls) { try { qrControls.stop(); } catch(e){} qrControls = null; }
     if (qrStream) { qrStream.getTracks().forEach(track => track.stop()); qrStream = null; }
     if (overlay) overlay.classList.remove('active');
@@ -891,7 +935,7 @@ let _lastQR = { d: '', t: 0 };
 function handleQRResult(data, format) {
     if (_lastQR.d === data && Date.now() - _lastQR.t < 3000) return;
     _lastQR = { d: data, t: Date.now() };
-    if (qrControls) { try { qrControls.stop(); } catch(e){} qrControls = null; }
+    stopQRScanner(); // يوقف الكاميرا فعلياً وليس الطبقة فقط
     if (navigator.vibrate) navigator.vibrate([50, 30, 100]);
     saveQRHistory(data, format);
 
@@ -899,9 +943,6 @@ function handleQRResult(data, format) {
     const isEmail = data.startsWith('mailto:');
     const isTel = data.startsWith('tel:');
     const formatName = format || 'QR Code';
-
-    const overlay = document.getElementById('qrScannerOverlay');
-    if (overlay) overlay.classList.remove('active');
 
     if (isURL) {
         showToast(`\u{1F517} تم العثور على رابط (${formatName})`);
@@ -1005,8 +1046,15 @@ function initSpeechRecognition() {
     recognition.onerror = (e) => {
         const voiceBtn = document.getElementById('voiceSearchBtn');
         if (voiceBtn) voiceBtn.classList.remove('listening');
-        const errorMsg = e.error === 'not-allowed' ? 'تم رفض الميكروفون' : 
-                        e.error === 'no-speech' ? 'لم يتم اكتشاف كلام' : 'خطأ في التعرف';
+        const MSG = {
+            'not-allowed': 'تم رفض إذن الميكروفون',
+            'service-not-allowed': 'الخدمة الصوتية غير متاحة في هذا المتصفح',
+            'no-speech': 'لم يتم اكتشاف كلام',
+            'network': 'يتطلب البحث الصوتي اتصالاً بالإنترنت',
+            'audio-capture': 'لا يوجد ميكروفون',
+            'language-not-supported': 'اللغة غير مدعومة'
+        };
+        const errorMsg = MSG[e.error] || ('خطأ في التعرف: ' + e.error);
         updateNativeStatus('voiceStatus', 'خطأ');
         showToast(`\u{274C} ${errorMsg}`);
     };
@@ -1024,6 +1072,13 @@ function startVoiceSearch() {
         return;
     }
     const voiceBtn = document.getElementById('voiceSearchBtn');
+    if (voiceBtn && voiceBtn.classList.contains('listening')) {
+        // ضغطة ثانية: إيقاف الاستماع
+        try { recognition.stop(); } catch (e) {}
+        updateNativeStatus('voiceStatus', 'جاهز');
+        return;
+    }
+    if (!navigator.onLine) { showToast('\u{274C} البحث الصوتي يحتاج إنترنت'); return; }
     if (voiceBtn) voiceBtn.classList.add('listening');
     updateNativeStatus('voiceStatus', 'يستمع...');
     try {
@@ -1089,9 +1144,6 @@ async function copyToClipboard(text) {
     }
 }
 
-// ═══════════════════════════════════════════════════════════
-// 15. Geolocation
-// ═══════════════════════════════════════════════════════════
 
 
 // ═══════════════════════════════════════════════════════════
