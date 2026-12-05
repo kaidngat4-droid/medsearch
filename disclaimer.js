@@ -2,7 +2,7 @@
 // وحدة إخلاء المسؤولية الطبي (v2: تحمّل تعطّل التخزين، إتاحة الوصول، وإعادة العرض عند تغيير النسخة)
 (function () {
   // ارفع هذا الرقم عند تغيير نص الإخلاء جوهرياً ليُعرض لكل المستخدمين من جديد
-  var DISCLAIMER_VERSION = '1';
+  var DISCLAIMER_VERSION = '2';
   var KEY = 'disclaimerAccepted';
   var VKEY = 'disclaimerVersion';
 
