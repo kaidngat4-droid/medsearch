@@ -8,3 +8,4 @@ signing.keystore
 *.bak*
 backup-*/
 patch-*.py
+.aider*
